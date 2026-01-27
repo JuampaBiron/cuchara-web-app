@@ -9,6 +9,8 @@ import {
   ChartContainer,
   ChartTooltip,
   ChartTooltipContent,
+  ChartLegend,
+  ChartLegendContent,
 } from "@/components/ui/chart";
 import {
   Bar,
@@ -31,7 +33,7 @@ import {
 } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 import { formatMoney, formatMoneyShort, formatPeriodo } from "@/lib/utils/formatters";
-import { COLORES_BANCOS, METRICAS_CARTERA } from "@/lib/utils/constants";
+import { COLORES_BANCOS, METRICAS_CARTERA, BANCOS_INFO } from "@/lib/utils/constants";
 import type { Banco } from "@/lib/supabase/types";
 
 interface RankingData {
@@ -51,7 +53,19 @@ interface CarteraData {
   fill: string;
 }
 
+interface TopBancoInfo {
+  id: number;
+  nombre: string;
+  nombreCorto: string;
+}
+
 const BANCO_SISTEMA_ID = 30;
+
+// Función para obtener nombre corto de un banco
+function getNombreCorto(banco: Banco): string {
+  const info = BANCOS_INFO[banco.id];
+  return info?.nombreCorto || banco.nombre.split(" ").slice(0, 2).join(" ");
+}
 
 export default function DashboardPage() {
   const [loading, setLoading] = useState(true);
@@ -60,7 +74,7 @@ export default function DashboardPage() {
   const [rankingActivos, setRankingActivos] = useState<RankingData[]>([]);
   const [evolucionTop5, setEvolucionTop5] = useState<EvolucionData[]>([]);
   const [carteraSistema, setCarteraSistema] = useState<CarteraData[]>([]);
-  const [topBancos, setTopBancos] = useState<Banco[]>([]);
+  const [topBancosInfo, setTopBancosInfo] = useState<TopBancoInfo[]>([]);
 
   useEffect(() => {
     async function fetchData() {
@@ -105,35 +119,56 @@ export default function DashboardPage() {
           .order("valor", { ascending: false })
           .limit(10);
 
-        setRankingActivos((ranking as RankingData[]) || []);
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        const rankingData: RankingData[] = (ranking || []).map((r: any) => ({
+          id_banco: r.id_banco,
+          valor: r.valor,
+          bancos: r.bancos as Banco,
+        }));
+        setRankingActivos(rankingData);
 
-        const top5Ids = ranking?.slice(0, 5).map((r) => r.id_banco) || [];
-        setTopBancos(ranking?.slice(0, 5).map((r) => r.bancos) || []);
+        // Preparar info de top 5 bancos con nombres cortos
+        const top5 = rankingData.slice(0, 5);
+        const top5Info: TopBancoInfo[] = top5.map((r) => ({
+          id: r.id_banco,
+          nombre: r.bancos.nombre,
+          nombreCorto: getNombreCorto(r.bancos),
+        }));
+        setTopBancosInfo(top5Info);
 
-        // 4. Evolución de activos top 5 bancos (últimos 12 meses)
-        if (top5Ids.length > 0) {
+        // 4. Evolución de activos top 5 bancos
+        if (top5.length > 0) {
+          const top5Ids = top5.map((r) => r.id_banco);
+
           const { data: evolucion } = await supabase
             .from("metricas_mensuales")
             .select("id_banco, anio, mes, valor")
             .eq("metrica_id", "TAM_001")
             .in("id_banco", top5Ids)
-            .gte("anio", anio - 1)
-            .order("anio")
-            .order("mes");
+            .order("anio", { ascending: true })
+            .order("mes", { ascending: true });
 
-          // Transformar datos para el gráfico
+          // Transformar datos para el gráfico usando nombres cortos
           const periodos = new Map<string, EvolucionData>();
+
           evolucion?.forEach((e) => {
-            const key = `${e.anio}-${e.mes}`;
+            const key = `${e.anio}-${String(e.mes).padStart(2, "0")}`;
             if (!periodos.has(key)) {
               periodos.set(key, { periodo: formatPeriodo(e.anio, e.mes) });
             }
-            const banco = ranking?.find((r) => r.id_banco === e.id_banco);
-            if (banco) {
-              periodos.get(key)![banco.bancos.nombre] = e.valor;
+            const bancoInfo = top5Info.find((b) => b.id === e.id_banco);
+            if (bancoInfo) {
+              periodos.get(key)![bancoInfo.nombreCorto] = e.valor;
             }
           });
-          setEvolucionTop5(Array.from(periodos.values()).slice(-12));
+
+          // Ordenar y tomar últimos 12
+          const sortedPeriodos = Array.from(periodos.entries())
+            .sort(([a], [b]) => a.localeCompare(b))
+            .map(([, data]) => data)
+            .slice(-12);
+
+          setEvolucionTop5(sortedPeriodos);
         }
 
         // 5. Composición de cartera del sistema
@@ -147,7 +182,7 @@ export default function DashboardPage() {
 
         const carteraData: CarteraData[] = [];
         cartera?.forEach((c) => {
-          const metrica = METRICAS_CARTERA[c.metrica_id as keyof typeof METRICAS_CARTERA];
+          const metrica = METRICAS_CARTERA[c.metrica_id];
           if (metrica) {
             carteraData.push({
               name: metrica.nombre,
@@ -168,25 +203,26 @@ export default function DashboardPage() {
     fetchData();
   }, []);
 
+  // Chart configs
   const rankingChartConfig = {
     valor: {
       label: "Total Activos",
-      color: "hsl(var(--chart-1))",
+      color: COLORES_BANCOS[0],
     },
   } satisfies ChartConfig;
 
-  const evolucionChartConfig = topBancos.reduce((acc, banco, i) => {
-    acc[banco.nombre] = {
-      label: banco.nombre,
+  const evolucionChartConfig = topBancosInfo.reduce((acc, banco, i) => {
+    acc[banco.nombreCorto] = {
+      label: banco.nombreCorto,
       color: COLORES_BANCOS[i],
     };
     return acc;
   }, {} as ChartConfig);
 
   const carteraChartConfig = {
-    comercial: { label: "Comercial", color: METRICAS_CARTERA.CAR_001.color },
-    vivienda: { label: "Vivienda", color: METRICAS_CARTERA.CAR_002.color },
-    consumo: { label: "Consumo", color: METRICAS_CARTERA.CAR_003.color },
+    Comercial: { label: "Comercial", color: METRICAS_CARTERA.CAR_001.color },
+    Vivienda: { label: "Vivienda", color: METRICAS_CARTERA.CAR_002.color },
+    Consumo: { label: "Consumo", color: METRICAS_CARTERA.CAR_003.color },
   } satisfies ChartConfig;
 
   if (loading) {
@@ -298,12 +334,12 @@ export default function DashboardPage() {
                 <ChartContainer config={rankingChartConfig} className="h-[400px]">
                   <BarChart
                     data={rankingActivos.map((r) => ({
-                      nombre: r.bancos.nombre,
+                      nombre: getNombreCorto(r.bancos),
                       valor: r.valor,
                       id: r.id_banco,
                     }))}
                     layout="vertical"
-                    margin={{ left: 120 }}
+                    margin={{ left: 100 }}
                   >
                     <CartesianGrid strokeDasharray="3 3" horizontal={false} />
                     <XAxis
@@ -317,7 +353,7 @@ export default function DashboardPage() {
                       type="category"
                       tickLine={false}
                       axisLine={false}
-                      width={110}
+                      width={90}
                       tick={{ fontSize: 12 }}
                     />
                     <ChartTooltip
@@ -344,39 +380,48 @@ export default function DashboardPage() {
               <CardHeader>
                 <CardTitle>Evolución de Activos - Top 5 Bancos</CardTitle>
                 <CardDescription>
-                  Últimos 12 meses de datos históricos
+                  Histórico de datos disponibles
                 </CardDescription>
               </CardHeader>
               <CardContent>
-                <ChartContainer config={evolucionChartConfig} className="h-[400px]">
-                  <LineChart data={evolucionTop5}>
-                    <CartesianGrid strokeDasharray="3 3" vertical={false} />
-                    <XAxis
-                      dataKey="periodo"
-                      tickLine={false}
-                      axisLine={false}
-                      tick={{ fontSize: 11 }}
-                    />
-                    <YAxis
-                      tickLine={false}
-                      axisLine={false}
-                      tickFormatter={(v) => formatMoneyShort(v)}
-                    />
-                    <ChartTooltip
-                      content={<ChartTooltipContent formatter={(value) => formatMoney(value as number)} />}
-                    />
-                    {topBancos.map((banco, i) => (
-                      <Line
-                        key={banco.id}
-                        type="monotone"
-                        dataKey={banco.nombre}
-                        stroke={COLORES_BANCOS[i]}
-                        strokeWidth={2}
-                        dot={false}
+                {evolucionTop5.length > 1 ? (
+                  <ChartContainer config={evolucionChartConfig} className="h-[400px]">
+                    <LineChart data={evolucionTop5}>
+                      <CartesianGrid strokeDasharray="3 3" vertical={false} />
+                      <XAxis
+                        dataKey="periodo"
+                        tickLine={false}
+                        axisLine={false}
+                        tick={{ fontSize: 11 }}
                       />
-                    ))}
-                  </LineChart>
-                </ChartContainer>
+                      <YAxis
+                        tickLine={false}
+                        axisLine={false}
+                        tickFormatter={(v) => formatMoneyShort(v)}
+                        width={60}
+                      />
+                      <ChartTooltip
+                        content={<ChartTooltipContent formatter={(value) => formatMoney(value as number)} />}
+                      />
+                      <ChartLegend content={<ChartLegendContent />} />
+                      {topBancosInfo.map((banco, i) => (
+                        <Line
+                          key={banco.id}
+                          type="monotone"
+                          dataKey={banco.nombreCorto}
+                          stroke={COLORES_BANCOS[i]}
+                          strokeWidth={2}
+                          dot={{ r: 3 }}
+                          activeDot={{ r: 5 }}
+                        />
+                      ))}
+                    </LineChart>
+                  </ChartContainer>
+                ) : (
+                  <div className="flex items-center justify-center h-[400px] text-muted-foreground">
+                    <p>No hay suficientes datos históricos para mostrar la evolución</p>
+                  </div>
+                )}
               </CardContent>
             </Card>
           </TabsContent>
@@ -401,6 +446,7 @@ export default function DashboardPage() {
                         outerRadius={100}
                         paddingAngle={2}
                         dataKey="value"
+                        nameKey="name"
                       >
                         {carteraSistema.map((entry, index) => (
                           <Cell key={`cell-${index}`} fill={entry.fill} />
@@ -411,7 +457,7 @@ export default function DashboardPage() {
                       />
                     </PieChart>
                   </ChartContainer>
-                  <div className="mt-4 grid grid-cols-3 gap-2">
+                  <div className="mt-4 flex justify-center gap-6">
                     {carteraSistema.map((item) => (
                       <div key={item.name} className="flex items-center gap-2">
                         <div
@@ -438,16 +484,16 @@ export default function DashboardPage() {
                   <div className="space-y-6">
                     {carteraSistema.map((item) => {
                       const total = carteraSistema.reduce((sum, i) => sum + i.value, 0);
-                      const percentage = ((item.value / total) * 100).toFixed(1);
+                      const percentage = total > 0 ? ((item.value / total) * 100).toFixed(1) : "0";
                       return (
                         <div key={item.name} className="space-y-2">
                           <div className="flex justify-between text-sm">
                             <span className="font-medium">{item.name}</span>
                             <span>{formatMoney(item.value)}</span>
                           </div>
-                          <div className="h-2 rounded-full bg-muted overflow-hidden">
+                          <div className="h-3 rounded-full bg-muted overflow-hidden">
                             <div
-                              className="h-full rounded-full"
+                              className="h-full rounded-full transition-all"
                               style={{
                                 width: `${percentage}%`,
                                 backgroundColor: item.fill,
