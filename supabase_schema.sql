@@ -400,6 +400,15 @@ INSERT INTO silver.metricas (id, nombre, categoria, descripcion, unidad, es_kpi,
 -- Operacional
 ('OPE_001', 'Número de Oficinas', 'operacional', 'Cantidad de oficinas bancarias', 'unidades', FALSE, FALSE),
 ('OPE_002', 'Número de Empleados', 'operacional', 'Dotación de personal', 'unidades', FALSE, FALSE),
+-- Resultados (datos YTD desde CMF, se mensualizan)
+('RES_001', 'Ingreso Neto por Intereses y Reajustes', 'resultados', 'Ingresos por intereses y reajustes netos', 'pesos', FALSE, TRUE),
+('RES_002', 'Resultado Financiero Neto', 'resultados', 'Resultado por operaciones financieras', 'pesos', FALSE, TRUE),
+('RES_003', 'Otros Ingresos', 'resultados', 'Otros ingresos operacionales', 'pesos', FALSE, TRUE),
+('RES_004', 'Comisiones', 'resultados', 'Ingresos netos por comisiones', 'pesos', FALSE, TRUE),
+('RES_005', 'Costo de Crédito', 'resultados', 'Provisiones por riesgo de crédito', 'pesos', FALSE, TRUE),
+('RES_006', 'Gastos Administrativos', 'resultados', 'Gastos de apoyo y administración', 'pesos', FALSE, TRUE),
+('RES_007', 'Impuestos', 'resultados', 'Impuesto a la renta', 'pesos', FALSE, TRUE),
+('RES_008', 'Interés No Controlador', 'resultados', 'Utilidad atribuible a interés no controlador', 'pesos', FALSE, TRUE),
 -- KPIs
 ('KPI_001', 'ROE', 'rentabilidad', 'Return on Equity - Rentabilidad sobre patrimonio', 'porcentaje', TRUE, FALSE),
 ('KPI_002', 'ROA', 'rentabilidad', 'Return on Assets - Rentabilidad sobre activos', 'porcentaje', TRUE, FALSE),
@@ -409,7 +418,9 @@ INSERT INTO silver.metricas (id, nombre, categoria, descripcion, unidad, es_kpi,
 ('KPI_011', '% Cartera Vivienda', 'cartera', 'Proporción de colocaciones hipotecarias', 'porcentaje', TRUE, FALSE),
 ('KPI_012', '% Cartera Consumo', 'cartera', 'Proporción de colocaciones de consumo', 'porcentaje', TRUE, FALSE),
 ('KPI_020', 'Colocaciones por Empleado', 'eficiencia', 'Productividad medida en colocaciones por empleado', 'millones', TRUE, FALSE),
-('KPI_021', 'Colocaciones por Oficina', 'eficiencia', 'Eficiencia de la red de sucursales', 'millones', TRUE, FALSE)
+('KPI_021', 'Colocaciones por Oficina', 'eficiencia', 'Eficiencia de la red de sucursales', 'millones', TRUE, FALSE),
+('KPI_030', 'Margen Financiero', 'resultados', 'Suma de ingresos por intereses, resultado financiero y otros ingresos', 'pesos', TRUE, FALSE),
+('KPI_031', 'Producto Bancario', 'resultados', 'Margen financiero más comisiones', 'pesos', TRUE, FALSE)
 ON CONFLICT (id) DO UPDATE SET
     nombre = EXCLUDED.nombre,
     categoria = EXCLUDED.categoria,
@@ -484,78 +495,6 @@ COMMENT ON COLUMN silver.market_share.pct_exterior IS 'Porcentaje de la métrica
 COMMENT ON COLUMN silver.market_share.pct_sistema IS 'Participación total en el sistema financiero';
 COMMENT ON COLUMN silver.market_share.pct_sistema_chile IS 'Participación en el sistema considerando solo Chile';
 COMMENT ON COLUMN silver.market_share.pct_sistema_exterior IS 'Participación de filiales en exterior';
-
--- ============================================
--- Foreign Keys - Relaciones entre tablas Silver
--- ============================================
-
--- metricas_mensuales -> bancos
-ALTER TABLE silver.metricas_mensuales
-    DROP CONSTRAINT IF EXISTS fk_metricas_mensuales_banco;
-ALTER TABLE silver.metricas_mensuales
-    ADD CONSTRAINT fk_metricas_mensuales_banco
-    FOREIGN KEY (id_banco) REFERENCES silver.bancos(id);
-
--- metricas_mensuales -> metricas
-ALTER TABLE silver.metricas_mensuales
-    DROP CONSTRAINT IF EXISTS fk_metricas_mensuales_metrica;
-ALTER TABLE silver.metricas_mensuales
-    ADD CONSTRAINT fk_metricas_mensuales_metrica
-    FOREIGN KEY (metrica_id) REFERENCES silver.metricas(id);
-
--- market_share -> bancos
-ALTER TABLE silver.market_share
-    DROP CONSTRAINT IF EXISTS fk_market_share_banco;
-ALTER TABLE silver.market_share
-    ADD CONSTRAINT fk_market_share_banco
-    FOREIGN KEY (id_banco) REFERENCES silver.bancos(id);
-
--- market_share -> metricas
-ALTER TABLE silver.market_share
-    DROP CONSTRAINT IF EXISTS fk_market_share_metrica;
-ALTER TABLE silver.market_share
-    ADD CONSTRAINT fk_market_share_metrica
-    FOREIGN KEY (metrica_id) REFERENCES silver.metricas(id);
-
--- ============================================
--- Foreign Keys - Relaciones CMF -> Silver (opcional)
--- Nota: Solo si quieres consistencia referencial entre schemas
--- ============================================
-
--- cmf.balances -> silver.bancos
-ALTER TABLE cmf.balances
-    DROP CONSTRAINT IF EXISTS fk_balances_banco;
-ALTER TABLE cmf.balances
-    ADD CONSTRAINT fk_balances_banco
-    FOREIGN KEY (id_banco) REFERENCES silver.bancos(id);
-
--- cmf.resultados -> silver.bancos
-ALTER TABLE cmf.resultados
-    DROP CONSTRAINT IF EXISTS fk_resultados_banco;
-ALTER TABLE cmf.resultados
-    ADD CONSTRAINT fk_resultados_banco
-    FOREIGN KEY (id_banco) REFERENCES silver.bancos(id);
-
--- cmf.exterior_bancario -> silver.bancos
-ALTER TABLE cmf.exterior_bancario
-    DROP CONSTRAINT IF EXISTS fk_exterior_banco;
-ALTER TABLE cmf.exterior_bancario
-    ADD CONSTRAINT fk_exterior_banco
-    FOREIGN KEY (id_banco) REFERENCES silver.bancos(id);
-
--- cmf.oficinas -> silver.bancos
-ALTER TABLE cmf.oficinas
-    DROP CONSTRAINT IF EXISTS fk_oficinas_banco;
-ALTER TABLE cmf.oficinas
-    ADD CONSTRAINT fk_oficinas_banco
-    FOREIGN KEY (id_banco) REFERENCES silver.bancos(id);
-
--- cmf.empleados -> silver.bancos
-ALTER TABLE cmf.empleados
-    DROP CONSTRAINT IF EXISTS fk_empleados_banco;
-ALTER TABLE cmf.empleados
-    ADD CONSTRAINT fk_empleados_banco
-    FOREIGN KEY (id_banco) REFERENCES silver.bancos(id);
 
 -- ============================================
 -- Permisos finales para schema silver
